@@ -120,6 +120,7 @@ cd agentflow
 
 ```bash
 ollama pull llama3
+ollama pull nomic-embed-text
 ```
 
 ### 3. Start the Backend
