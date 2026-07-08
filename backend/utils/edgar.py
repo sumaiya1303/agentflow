@@ -1,5 +1,6 @@
 import httpx
 from typing import Optional
+from utils.vector_store import get_cached_filing_summary, store_filing_summary
 
 HEADERS = {
     "User-Agent": "AgentFlow financial-research@agentflow.local",
@@ -44,8 +45,10 @@ KNOWN_CIKS = {
 
 def search_company_cik(company_name: str) -> Optional[str]:
     """
-    Look up CIK from known list first.
-    Falls back to SEC EDGAR company search API.
+    Look up a company's CIK from a local list or SEC EDGAR.
+
+    The CIK is the stable identifier needed to fetch official company facts,
+    and the local known-company path avoids unnecessary SEC calls.
     """
     # Check known CIKs first
     key = company_name.lower().strip()
@@ -89,7 +92,10 @@ def search_company_cik(company_name: str) -> Optional[str]:
 
 def get_company_facts(cik: str) -> Optional[dict]:
     """
-    Pull all financial facts for a company using their CIK.
+    Pull all financial facts for a company using its CIK.
+
+    These raw SEC facts are the official source used to build the filing
+    summary that the researcher agent can cite.
     """
     try:
         url = f"{BASE_URL}/api/xbrl/companyfacts/CIK{cik}.json"
@@ -117,6 +123,12 @@ def extract_financial_summary(facts: dict) -> dict:
     summary = {}
 
     def get_latest_across_tags(us_gaap: dict, tag_names: list) -> dict | None:
+        """
+        Find the newest annual SEC value across several possible US-GAAP tags.
+
+        Companies use different XBRL tag names over time, so pooling tags keeps
+        the summary current instead of accidentally selecting an older metric.
+        """
         pooled = []
         for key in tag_names:
             if key in us_gaap:
@@ -163,13 +175,21 @@ def extract_financial_summary(facts: dict) -> dict:
 
 def format_financial_summary(summary: dict) -> str:
     """
-    Convert financial summary dict into readable text
-    for injection into the researcher agent prompt.
+    Convert extracted SEC metrics into readable prompt text.
+
+    The researcher agent needs plain-language financial context, so this turns
+    raw numeric facts into a compact citation-friendly block.
     """
     if not summary:
         return "No SEC EDGAR financial data available for this company."
 
     def fmt(val):
+        """
+        Format a raw dollar value into millions or billions.
+
+        Human-scale units make the prompt easier for the local LLM to read and
+        reduce the chance of mistakes with long numeric strings.
+        """
         if val is None:
             return "N/A"
         billions = val / 1_000_000_000
@@ -205,14 +225,26 @@ def format_financial_summary(summary: dict) -> str:
 
 def get_edgar_data(company_name: str) -> str:
     """
-    Master function. Takes company name, returns formatted
-    financial data string ready to inject into agent prompt.
+    Return formatted SEC EDGAR data for a company.
+
+    The function checks local Chroma first so repeat researcher queries can use
+    prior filing context before falling back to live SEC EDGAR fetches.
     """
     print(f"[EDGAR] Fetching real financial data for: {company_name}")
+
+    cached = get_cached_filing_summary(company_name)
+    if cached:
+        print("[EDGAR] Using cached filing summary from local Chroma")
+        return cached
 
     cik = search_company_cik(company_name)
     if not cik:
         return f"No SEC EDGAR data found for {company_name}. Company may be private or non-US listed."
+
+    cached = get_cached_filing_summary(company_name, cik)
+    if cached:
+        print("[EDGAR] Using cached filing summary from local Chroma")
+        return cached
 
     facts = get_company_facts(cik)
     if not facts:
@@ -220,6 +252,7 @@ def get_edgar_data(company_name: str) -> str:
 
     summary = extract_financial_summary(facts)
     formatted = format_financial_summary(summary)
+    store_filing_summary(company_name, cik, formatted)
 
     print(f"[EDGAR] Data retrieved successfully")
     return formatted

@@ -6,5 +6,6 @@ fastapi
 uvicorn
 ollama
 httpx
+chromadb
 python-dotenv
 reportlab

@@ -34,6 +34,12 @@ research_prompt = PromptTemplate(
 chain = research_prompt | llm | StrOutputParser()
 
 def run_researcher(company_name: str) -> str:
+    """
+    Run the researcher agent for one company.
+
+    The agent receives SEC filing context from the EDGAR utility first so its
+    local LLaMA3 response can ground financial claims in retrieved data.
+    """
     print(f"\n[RESEARCHER AGENT] Starting research on: {company_name}")
 
     # Pull real financial data from SEC EDGAR first
@@ -48,6 +54,6 @@ def run_researcher(company_name: str) -> str:
     return output
 
 if __name__ == "__main__":
-    output = run_researcher("Apple Inc")
+    output = run_researcher("Microsoft Inc")
     print("\n--- RESEARCH OUTPUT ---")
     print(output)
