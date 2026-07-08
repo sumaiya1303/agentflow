@@ -3,6 +3,7 @@ from langchain_ollama import OllamaLLM
 from langchain_core.prompts import PromptTemplate
 from langchain_core.output_parsers import StrOutputParser
 from utils.edgar import get_edgar_data
+from utils.circuit_breaker import run_chat_with_circuit
 
 OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
 llm = OllamaLLM(model="llama3", base_url=OLLAMA_HOST)
@@ -46,10 +47,23 @@ def run_researcher(company_name: str) -> str:
     edgar_data = get_edgar_data(company_name)
     print(f"[RESEARCHER AGENT] EDGAR data retrieved")
 
-    output = chain.invoke({
-        "company_name": company_name,
-        "edgar_data": edgar_data
-    })
+    def invoke_research_chain() -> str:
+        """
+        Call the local researcher LLaMA3 chain with prepared EDGAR context.
+
+        Keeping this as a named function lets the circuit breaker run the exact
+        Ollama call while still providing a docstring for interview clarity.
+        """
+        return chain.invoke({
+            "company_name": company_name,
+            "edgar_data": edgar_data
+        })
+
+    output = run_chat_with_circuit(
+        operation=invoke_research_chain,
+        agent_name="Research analysis",
+        company_name=company_name,
+    )
     print(f"[RESEARCHER AGENT] Research complete.")
     return output
 

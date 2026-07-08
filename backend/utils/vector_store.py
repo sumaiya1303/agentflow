@@ -3,6 +3,7 @@ import os
 import re
 from pathlib import Path
 from typing import Any, Optional
+from utils.circuit_breaker import run_embedding_with_circuit
 
 try:
     from langchain_ollama import OllamaEmbeddings
@@ -134,14 +135,25 @@ def get_embedding_model() -> Any:
     return _embedding_model
 
 
-def embed_text(text: str) -> list[float]:
+def embed_text(text: str) -> Optional[list[float]]:
     """
     Convert text into a local vector embedding through Ollama.
 
     Chroma needs numeric vectors for similarity search, and using Ollama keeps
     the embedding step local instead of sending SEC filing text to a cloud API.
     """
-    return get_embedding_model().embed_query(text)
+    def invoke_embedding_model() -> list[float]:
+        """
+        Call the local Ollama embedding model for one text string.
+
+        The circuit breaker wraps this exact embedding operation so Chroma can
+        skip vector work cleanly when local embeddings are unavailable.
+        """
+        return get_embedding_model().embed_query(text)
+
+    return run_embedding_with_circuit(
+        operation=invoke_embedding_model
+    )
 
 
 def first_document(result: dict) -> Optional[str]:
@@ -210,8 +222,13 @@ def query_similar_filing_summary(
             return None
 
         query_text = f"SEC EDGAR filing summary for {company_name}"
+        query_embedding = embed_text(query_text)
+        if query_embedding is None:
+            print("[VECTOR STORE] Embedding unavailable; skipping vector lookup.")
+            return None
+
         result = collection.query(
-            query_embeddings=[embed_text(query_text)],
+            query_embeddings=[query_embedding],
             n_results=3,
             include=["documents", "metadatas"],
         )
@@ -290,9 +307,14 @@ def store_filing_summary(company_name: str, cik: Optional[str], summary_text: st
         return
 
     try:
+        summary_embedding = embed_text(summary_text)
+        if summary_embedding is None:
+            print("[VECTOR STORE] Embedding unavailable; skipping Chroma store.")
+            return
+
         collection.upsert(
             ids=[build_document_id(company_name, cik)],
-            embeddings=[embed_text(summary_text)],
+            embeddings=[summary_embedding],
             documents=[summary_text],
             metadatas=[
                 {

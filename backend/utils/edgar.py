@@ -129,6 +129,15 @@ def extract_financial_summary(facts: dict) -> dict:
         Companies use different XBRL tag names over time, so pooling tags keeps
         the summary current instead of accidentally selecting an older metric.
         """
+        def filing_period(entry: dict) -> str:
+            """
+            Return the period end date used to sort SEC fact entries.
+
+            SEC facts include an "end" date, and sorting by that date lets the
+            extractor choose the newest available annual filing metric.
+            """
+            return entry.get("end", "")
+
         pooled = []
         for key in tag_names:
             if key in us_gaap:
@@ -137,7 +146,7 @@ def extract_financial_summary(facts: dict) -> dict:
                 pooled.extend(annual)
         if not pooled:
             return None
-        latest = sorted(pooled, key=lambda x: x.get("end", ""))[-1]
+        latest = sorted(pooled, key=filing_period)[-1]
         return {"value": latest.get("val"), "period": latest.get("end")}
 
     try:

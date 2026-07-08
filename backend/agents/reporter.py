@@ -1,6 +1,7 @@
 from langchain_ollama import OllamaLLM
 from langchain_core.prompts import PromptTemplate
 from langchain_core.output_parsers import StrOutputParser
+from utils.circuit_breaker import run_chat_with_circuit
 
 import os
 OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
@@ -62,12 +63,32 @@ reporter_prompt = PromptTemplate(
 chain = reporter_prompt | llm | StrOutputParser()
 
 def run_reporter(company_name: str, research: str, analysis: str) -> str:
+    """
+    Run the reporter agent for one company.
+
+    The reporter converts prior agent output into a report, and the circuit
+    wrapper keeps the pipeline from crashing during local Ollama outages.
+    """
     print(f"\n[REPORTER AGENT] Writing due diligence report for: {company_name}")
-    output = chain.invoke({
-        "company_name": company_name,
-        "research": research,
-        "analysis": analysis
-    })
+
+    def invoke_reporter_chain() -> str:
+        """
+        Call the local reporter LLaMA3 chain with research and analysis.
+
+        The circuit breaker wraps this exact Ollama call so report generation
+        can degrade cleanly if the local model is temporarily unavailable.
+        """
+        return chain.invoke({
+            "company_name": company_name,
+            "research": research,
+            "analysis": analysis
+        })
+
+    output = run_chat_with_circuit(
+        operation=invoke_reporter_chain,
+        agent_name="Report",
+        company_name=company_name,
+    )
     print(f"[REPORTER AGENT] Report complete.")
     return output
 

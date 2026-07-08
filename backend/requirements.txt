@@ -8,4 +8,5 @@ ollama
 httpx
 chromadb
 python-dotenv
+pytest
 reportlab

@@ -1,6 +1,7 @@
 from langchain_ollama import OllamaLLM
 from langchain_core.prompts import PromptTemplate
 from langchain_core.output_parsers import StrOutputParser
+from utils.circuit_breaker import run_chat_with_circuit
 
 import os
 OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
@@ -42,11 +43,31 @@ analyst_prompt = PromptTemplate(
 chain = analyst_prompt | llm | StrOutputParser()
 
 def run_analyst(company_name: str, research: str) -> str:
+    """
+    Run the analyst agent for one company.
+
+    The analyst uses local LLaMA3 to turn research into risk analysis, and the
+    circuit wrapper lets the pipeline return partial output if Ollama is down.
+    """
     print(f"\n[ANALYST AGENT] Starting analysis on: {company_name}")
-    output = chain.invoke({
-        "company_name": company_name,
-        "research": research
-    })
+
+    def invoke_analyst_chain() -> str:
+        """
+        Call the local analyst LLaMA3 chain with research context.
+
+        The circuit breaker receives this callable so it can count failures and
+        return a degraded analysis without changing the agent interface.
+        """
+        return chain.invoke({
+            "company_name": company_name,
+            "research": research
+        })
+
+    output = run_chat_with_circuit(
+        operation=invoke_analyst_chain,
+        agent_name="Analysis",
+        company_name=company_name,
+    )
     print(f"[ANALYST AGENT] Analysis complete.")
     return output
 
