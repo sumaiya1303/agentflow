@@ -181,6 +181,9 @@ CHAT_CIRCUIT = CircuitBreaker("chat")
 EMBEDDING_CIRCUIT = CircuitBreaker("embedding")
 
 
+DEGRADED_RESPONSE_MARKER = "local model temporarily unavailable after repeated failures"
+
+
 def build_degraded_chat_response(agent_name: str, company_name: str, reason: str) -> str:
     """
     Build a clear partial-output message for an unavailable local chat model.
@@ -189,10 +192,21 @@ def build_degraded_chat_response(agent_name: str, company_name: str, reason: str
     explicit local-only incomplete response that downstream agents can still use.
     """
     return (
-        f"{agent_name} incomplete for {company_name}: local model temporarily "
-        f"unavailable after repeated failures. Reason: {reason}. "
+        f"{agent_name} incomplete for {company_name}: {DEGRADED_RESPONSE_MARKER}. "
+        f"Reason: {reason}. "
         "The pipeline is continuing with partial local output only."
     )
+
+
+def is_degraded_chat_response(output: str) -> bool:
+    """
+    Detect whether an agent's text output is actually a circuit-breaker fallback.
+
+    The Phase 13 trace logger needs to record status "degraded" instead of
+    "success" for these responses, without duplicating the fallback wording
+    used above, so it checks for this shared marker instead.
+    """
+    return DEGRADED_RESPONSE_MARKER in output
 
 
 def run_chat_with_circuit(

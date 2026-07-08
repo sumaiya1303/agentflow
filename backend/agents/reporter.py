@@ -2,6 +2,7 @@ from langchain_ollama import OllamaLLM
 from langchain_core.prompts import PromptTemplate
 from langchain_core.output_parsers import StrOutputParser
 from utils.circuit_breaker import run_chat_with_circuit
+from utils.trace_logger import trace_agent_step
 
 import os
 OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
@@ -62,6 +63,7 @@ reporter_prompt = PromptTemplate(
 
 chain = reporter_prompt | llm | StrOutputParser()
 
+@trace_agent_step("reporter")
 def run_reporter(company_name: str, research: str, analysis: str) -> str:
     """
     Run the reporter agent for one company.

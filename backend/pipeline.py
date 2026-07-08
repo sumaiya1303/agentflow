@@ -3,6 +3,7 @@ from langgraph.graph import StateGraph, END
 from agents.researcher import run_researcher
 from agents.analyst import run_analyst
 from agents.reporter import run_reporter
+from utils.trace_logger import start_pipeline_run
 
 # Define the state that flows between all agents
 class AgentState(TypedDict):
@@ -47,17 +48,25 @@ def build_pipeline():
     return graph.compile()
 
 def run_pipeline(company_name: str) -> dict:
+    """
+    Run the full researcher -> analyst -> reporter pipeline for one company.
+
+    The pipeline.invoke() call is wrapped in start_pipeline_run() so that all
+    three agents' Phase 13 trace rows share one run_id, letting one user
+    request be reconstructed as a single sequence later.
+    """
     print(f"\n[PIPELINE] Starting full due diligence for: {company_name}")
     pipeline = build_pipeline()
-    
+
     initial_state = {
         "company_name": company_name,
         "research": "",
         "analysis": "",
         "report": ""
     }
-    
-    result = pipeline.invoke(initial_state)
+
+    with start_pipeline_run(company_name):
+        result = pipeline.invoke(initial_state)
     print(f"\n[PIPELINE] Complete.")
     return result
 

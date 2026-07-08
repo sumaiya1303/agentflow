@@ -4,6 +4,7 @@ from langchain_core.prompts import PromptTemplate
 from langchain_core.output_parsers import StrOutputParser
 from utils.edgar import get_edgar_data
 from utils.circuit_breaker import run_chat_with_circuit
+from utils.trace_logger import trace_agent_step
 
 OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
 llm = OllamaLLM(model="llama3", base_url=OLLAMA_HOST)
@@ -34,6 +35,7 @@ research_prompt = PromptTemplate(
 
 chain = research_prompt | llm | StrOutputParser()
 
+@trace_agent_step("researcher")
 def run_researcher(company_name: str) -> str:
     """
     Run the researcher agent for one company.
