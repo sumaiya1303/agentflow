@@ -1,0 +1,15 @@
+{
+  "_comment": "Company names chosen to match utils/edgar.py's KNOWN_CIKS lookup table exactly (lowercased), so CIK resolution is instant and doesn't depend on the flaky live SEC search API during a long unattended ablation run.",
+  "companies": [
+    "Apple Inc",
+    "Microsoft Corporation",
+    "Amazon.com",
+    "Tesla Inc",
+    "Alphabet",
+    "Meta",
+    "Netflix",
+    "Nvidia",
+    "JPMorgan Chase",
+    "Walmart"
+  ]
+}

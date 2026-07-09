@@ -170,18 +170,21 @@ def format_verification_summary(summary: VerificationSummary) -> str:
     return "\n".join(lines)
 
 
-@trace_agent_step("verifier")
-def run_verifier(company_name: str, analysis: str, edgar_data: str) -> str:
+def run_verifier_raw(company_name: str, analysis: str, edgar_data: str) -> str:
     """
-    Run the verifier agent for one company's analyst output.
+    Call the verifier LLM and return its raw response text, unparsed.
 
-    This exists because real testing on this pipeline caught the local LLM
-    stating claims not grounded in the retrieved SEC EDGAR data (an invented
-    product launch date, an ungrounded prior-year revenue figure, a "key
-    person dependency" for a founder who had already left). The verifier
-    re-checks each claim in the analyst's output against the actual EDGAR
-    data and reports which ones aren't backed up, instead of letting
-    hallucinated content flow silently into the final report.
+    Bug fix: run_verifier() below used to be the only entry point, and it
+    always returned format_verification_summary()'s output — a human-
+    readable "VERIFICATION SUMMARY" block that structurally never contains
+    CLAIM:/STATUS:/REASON: text. The Phase 15 ablation script was calling
+    parse_verification_response() on that formatted summary and silently
+    getting zero claims back for every verifier-enabled run, regardless of
+    company or configuration. This function does the same circuit-breaker-
+    wrapped Ollama call and degraded-response check as run_verifier(), but
+    stops before formatting, so callers that need the actual CLAIM/STATUS/
+    REASON blocks (like run_ablation.py) can parse the real model output.
+    run_verifier() is now a thin wrapper around this function.
     """
     print(f"\n[VERIFIER AGENT] Cross-checking claims for: {company_name}")
 
@@ -205,10 +208,32 @@ def run_verifier(company_name: str, analysis: str, edgar_data: str) -> str:
     )
 
     if is_degraded_chat_response(raw_response):
+        print("[VERIFIER AGENT] Verification degraded: local model unavailable.")
+
+    return raw_response
+
+
+@trace_agent_step("verifier")
+def run_verifier(company_name: str, analysis: str, edgar_data: str) -> str:
+    """
+    Run the verifier agent for one company's analyst output.
+
+    This exists because real testing on this pipeline caught the local LLM
+    stating claims not grounded in the retrieved SEC EDGAR data (an invented
+    product launch date, an ungrounded prior-year revenue figure, a "key
+    person dependency" for a founder who had already left). The verifier
+    re-checks each claim in the analyst's output against the actual EDGAR
+    data and reports which ones aren't backed up, instead of letting
+    hallucinated content flow silently into the final report. This wraps
+    run_verifier_raw() and additionally parses/formats the result into a
+    human-readable summary for production use (pipeline.py).
+    """
+    raw_response = run_verifier_raw(company_name, analysis, edgar_data)
+
+    if is_degraded_chat_response(raw_response):
         # Pass the circuit breaker's fallback text straight through unparsed.
         # Keeping the marker intact lets the Phase 13 trace logger correctly
         # record this step as "degraded" instead of "success".
-        print("[VERIFIER AGENT] Verification degraded: local model unavailable.")
         return raw_response
 
     claims = parse_verification_response(raw_response)

@@ -36,18 +36,28 @@ research_prompt = PromptTemplate(
 chain = research_prompt | llm | StrOutputParser()
 
 @trace_agent_step("researcher")
-def run_researcher(company_name: str) -> str:
+def run_researcher(company_name: str, use_rag: bool = True) -> str:
     """
     Run the researcher agent for one company.
 
     The agent receives SEC filing context from the EDGAR utility first so its
     local LLaMA3 response can ground financial claims in retrieved data.
+    use_rag defaults to True so existing callers (pipeline.py, main.py) are
+    unaffected; Phase 15's ablation script passes use_rag=False to measure
+    how much retrieval augmentation actually improves factual grounding.
     """
     print(f"\n[RESEARCHER AGENT] Starting research on: {company_name}")
 
-    # Pull real financial data from SEC EDGAR first
-    edgar_data = get_edgar_data(company_name)
-    print(f"[RESEARCHER AGENT] EDGAR data retrieved")
+    if use_rag:
+        # Pull real financial data from SEC EDGAR first
+        edgar_data = get_edgar_data(company_name)
+        print(f"[RESEARCHER AGENT] EDGAR data retrieved")
+    else:
+        edgar_data = (
+            "No SEC EDGAR data available. Rely only on your own knowledge and "
+            "clearly note that any financial figures are unverified estimates."
+        )
+        print(f"[RESEARCHER AGENT] RAG disabled for this run — using LLM memory only")
 
     def invoke_research_chain() -> str:
         """
